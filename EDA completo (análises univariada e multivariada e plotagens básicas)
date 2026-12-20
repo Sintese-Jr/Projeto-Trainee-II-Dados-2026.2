@@ -1,0 +1,516 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from tratamento import df_limpo
+
+"""
+Joguei o tratamento já feito pelo Murilo no meu VSCode (na forma de "tratamento.py", daí vem o import de "tratamento") para poder já partir de df_limpo.
+A forma como o import foi feito faz com que o tratamento feito pelo Murilo rode de novo, por isso o início da saída desse código e o do Tratamento.ipynb 
+são idênticos.
+As saídas desse código encontram-se no final desse documento. No entanto incluí apenas as que estão em formato de texto. Os gráficos de barras, histogramas, boxplots
+e scatterplots, assim como o heatmap da análise multivariada gerados pelo código não estão inclusos aqui.
+"""
+
+pd.set_option("display.max_rows", None)
+pd.set_option("display.max_columns", None)
+pd.set_option("display.width", 200)
+
+df_alt = pd.read_excel("credit_risk_file_1.xlsx", sheet_name="case_study1")
+
+# ANÁLISE UNIVARIADA E PLOTAGENS BÁSICAS
+
+print("Tamanho da base:", df_limpo.shape)
+
+qtd_99999 = (df_limpo == -99999).sum().sum()
+print("Quantidade de -99999 restantes:", qtd_99999)
+
+pct_ausentes = df_limpo.isna().mean() * 100
+pct_ausentes = pct_ausentes[pct_ausentes > 0]
+pct_ausentes = pct_ausentes.sort_values(ascending = False)
+print(pct_ausentes.round(2))
+
+cols_categoricas = df_limpo.select_dtypes(exclude = "number").columns.tolist()
+print("Categóricas:", cols_categoricas)
+cols_binarias = ["CC_Flag", "PL_Flag", "HL_Flag", "GL_Flag"]
+cols_numericas = df_limpo.select_dtypes(include="number").columns.tolist()
+cols_numericas.remove("PROSPECTID")
+for col in cols_binarias:
+    cols_numericas.remove(col)
+
+print("Quantidade de categóricas:", len(cols_categoricas))
+print("Quantidade de binárias:", len(cols_binarias))
+print("Quantidade de numéricas:", len(cols_numericas))
+
+contagem_alvo = df_limpo["Approved_Flag"].value_counts().sort_index()
+print(contagem_alvo)
+pct_alvo = df_limpo["Approved_Flag"].value_counts(normalize=True).sort_index() * 100
+print(pct_alvo.round(1))
+
+plt.figure(figsize=(7, 4))
+sns.countplot(data=df_limpo, x="Approved_Flag", order=["P1", "P2", "P3", "P4"], color="#257de0")
+plt.title("Distribuição da variável-alvo (Approved_Flag)")
+plt.xlabel("Classe")
+plt.ylabel("Quantidade de clientes")
+plt.tight_layout()
+plt.savefig("grafico_alvo.png")
+plt.show()
+
+cols_para_analisar = cols_categoricas + cols_binarias
+cols_para_analisar.remove("Approved_Flag")
+
+cols_graficos_barras = ["EDUCATION", "GENDER", "last_prod_enq2"]
+
+for col in cols_para_analisar:
+    print("=" * 40)
+    print("Variável:", col)
+
+    pct = df_limpo[col].value_counts(normalize=True) * 100
+    print(pct.round(1))
+
+    if col not in cols_graficos_barras:
+        continue
+
+    plt.figure(figsize=(7, 4))
+    ordem = df_limpo[col].value_counts().index
+    sns.countplot(data=df_limpo, x=col, order=ordem, color="#257de0")
+    plt.title(f"Distribuição de {col}")
+    plt.xlabel(col)
+    plt.ylabel("Quantidade de clientes")
+    plt.xticks(rotation=45, ha="right")
+    plt.tight_layout()
+    plt.savefig(f"barras_{col}.png")
+    plt.show()
+
+cols_com_menos1 = ["time_since_first_deliquency", "time_since_recent_deliquency"]
+
+cols_gerais = cols_numericas.copy()
+for col in cols_com_menos1:
+    cols_gerais.remove(col)
+
+estatisticas = df_limpo[cols_gerais].describe().T
+estatisticas["assimetria"] = df_limpo[cols_gerais].skew()
+print(estatisticas.round(2))
+estatisticas.round(2).to_excel("estatisticas_numericas.xlsx")
+
+for col in cols_com_menos1:
+    print("=" * 40)
+    print("Variável:", col)
+
+    pct_nunca = (df_limpo[col] == -1).mean() * 100
+    print(f"Nunca atrasaram: {pct_nunca:.1f}%")
+
+    so_quem_atrasou = df_limpo[df_limpo[col] >= 0][col]
+    print(so_quem_atrasou.describe().round(2))
+
+cols_graficos = ["AGE", "NETMONTHLYINCOME", "Credit_Score", "num_times_delinquent",
+                 "Time_With_Curr_Empr", "tot_enq", "time_since_recent_payment"]
+
+cols_hist_box = ["AGE", "NETMONTHLYINCOME", "Credit_Score", "num_times_delinquent"]
+
+for col in cols_graficos:
+    dados = df_limpo[col].dropna()
+
+    q1 = dados.quantile(0.25)
+    q3 = dados.quantile(0.75)
+    iqr = q3 - q1
+    limite_inf = q1 - 1.5 * iqr
+    limite_sup = q3 + 1.5 * iqr
+    pct_outliers = ((dados < limite_inf) | (dados > limite_sup)).mean() * 100
+    print(f"{col}: {pct_outliers:.1f}% de outliers")
+
+    if col not in cols_hist_box:
+        continue
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+
+    sns.histplot(dados, bins=40, ax=axes[0], color="#257de0")
+    axes[0].set_title(f"Histograma de {col}")
+    axes[0].set_xlabel(col)
+    axes[0].set_ylabel("Quantidade de clientes")
+
+    sns.boxplot(x=dados, ax=axes[1], color="#257de0")
+    axes[1].set_title(f"Boxplot de {col}")
+    axes[1].set_xlabel(col)
+
+    plt.tight_layout()
+    plt.savefig(f"hist_box_{col}.png")
+    plt.show()
+
+plt.figure(figsize=(8, 5))
+sns.scatterplot(data=df_limpo, x="AGE", y="Time_With_Curr_Empr",
+                alpha=0.1, s=10, color="#257de0", edgecolor=None)
+plt.title("Idade x Tempo no emprego atual")
+plt.xlabel("Idade (anos)")
+plt.ylabel("Tempo no emprego atual (meses)")
+plt.tight_layout()
+plt.savefig("dispersao_idade_emprego.png")
+plt.show()
+
+plt.figure(figsize=(8, 5))
+sns.scatterplot(data=df_limpo, x="enq_L12m", y="Credit_Score",
+                alpha=0.1, s=10, color="#257de0", edgecolor=None)
+plt.title("Consultas de crédito nos últimos 12 meses x Credit Score")
+plt.xlabel("Consultas nos últimos 12 meses")
+plt.ylabel("Credit Score")
+plt.tight_layout()
+plt.savefig("dispersao_consultas_score.png")
+plt.show()
+
+df_alt = df_alt.replace(-99999, np.nan)
+print("Tamanho do arquivo 1:", df_alt.shape)
+
+pct_ausentes_alt = df_alt.isna().mean() * 100
+pct_ausentes_alt = pct_ausentes_alt[pct_ausentes_alt > 0]
+pct_ausentes_alt = pct_ausentes_alt.sort_values(ascending=False)
+print(pct_ausentes_alt.round(2))
+
+cols_numericas_alt = df_alt.columns.tolist()
+cols_numericas_alt.remove("PROSPECTID")
+print("Quantidade de numéricas (arquivo 1):", len(cols_numericas_alt))
+
+estatisticas_alt = df_alt[cols_numericas_alt].describe().T
+estatisticas_alt["assimetria"] = df_alt[cols_numericas_alt].skew()
+print(estatisticas_alt.round(2))
+estatisticas_alt.round(2).to_excel("estatisticas_numericas_arquivo1.xlsx")
+
+cols_graficos_alt = ["Total_TL", "Tot_Active_TL", "Age_Oldest_TL", "Tot_Missed_Pmnt"]
+
+cols_hist_box_alt = ["Total_TL", "Tot_Missed_Pmnt"]
+
+for col in cols_graficos_alt:
+    dados = df_alt[col].dropna()
+
+    q1 = dados.quantile(0.25)
+    q3 = dados.quantile(0.75)
+    iqr = q3 - q1
+    limite_inf = q1 - 1.5 * iqr
+    limite_sup = q3 + 1.5 * iqr
+    pct_outliers = ((dados < limite_inf) | (dados > limite_sup)).mean() * 100
+    print(f"{col}: {pct_outliers:.1f}% de outliers")
+
+    if col not in cols_hist_box_alt:
+        continue
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+
+    sns.histplot(dados, bins=40, ax=axes[0], color="#257de0")
+    axes[0].set_title(f"Histograma de {col}")
+    axes[0].set_xlabel(col)
+    axes[0].set_ylabel("Quantidade de clientes")
+
+    sns.boxplot(x=dados, ax=axes[1], color="#257de0")
+    axes[1].set_title(f"Boxplot de {col}")
+    axes[1].set_xlabel(col)
+
+    plt.tight_layout()
+    plt.savefig(f"hist_box_arquivo1_{col}.png")
+    plt.show()
+
+plt.figure(figsize=(8, 5))
+sns.scatterplot(data=df_alt, x="Tot_Active_TL", y="Tot_Missed_Pmnt",
+                alpha=0.1, s=10, color="#257de0", edgecolor=None)
+plt.title("Contas de crédito ativas x Pagamentos perdidos")
+plt.xlabel("Contas de crédito ativas")
+plt.ylabel("Pagamentos perdidos")
+plt.tight_layout()
+plt.savefig("dispersao_contas_ativas_pagamentos.png")
+plt.show()
+
+# ANÁLISE MULTIVARIADA COM O HEATMAP 
+
+df_completo = df_limpo.merge(df_alt, on = "PROSPECTID")
+print("Tamanho da base completa:", df_completo.shape)
+
+cols_comportamento = [
+    "num_times_delinquent", "num_deliq_12mts", "max_deliq_12mts", "num_times_30p_dpd",
+    "time_since_recent_payment",
+    "tot_enq", "enq_L12m", "PL_enq_L12m",
+    "CC_utilization", "PL_utilization",
+    "Total_TL", "Tot_Active_TL", "Total_TL_opened_L12M", "Tot_Missed_Pmnt",
+    "Credit_Score",
+]
+
+correlacao = df_completo[cols_comportamento].corr(method = "spearman")
+evitar_repeticoes = np.triu(np.ones_like(correlacao, dtype = bool))
+plt.figure(figsize = (12, 10))
+sns.heatmap(correlacao, mask = evitar_repeticoes, annot = True, fmt = ".2f",
+            cmap = "RdBu_r", vmin = -1, vmax = 1, center = 0,
+            linewidths = 0.5, cbar_kws = {"label": "Correlação de Spearman"})
+plt.title("Correlação entre variáveis de comportamento de crédito")
+plt.tight_layout()
+plt.savefig("heatmap_correlacao.png")
+plt.show()
+
+pares = correlacao.where(np.triu(np.ones_like(correlacao, dtype=bool), k=1)).stack()
+pares = pares.reindex(pares.abs().sort_values(ascending=False).index)
+
+print("10 pares mais correlacionados:")
+print(pares.head(10).round(2))
+
+corr_score = correlacao["Credit_Score"].drop("Credit_Score").sort_values()
+print("Correlação de cada variável com o Credit Score:")
+print(corr_score.round(2))
+
+# SAÍDAS ESPERADAS
+
+"""
+Linhas e colunas: (51336, 62)
+                             min        50%        max          mean           std
+NETMONTHLYINCOME          8000.0  23000.000  78000.000  25996.279180  12547.952539
+Time_With_Curr_Empr         15.0     93.000    369.000    110.034225     72.713230
+max_unsec_exposure_inPct     0.0      1.820     50.000      4.825568      7.848401
+pct_currentBal_all_TL        0.0      0.618      1.235      0.540941      0.387694
+CC_utilization               0.0      0.000      1.000      0.043884      0.188045
+PL_utilization               0.0      0.000      1.000      0.104500      0.276615
+max_delinquency_level        0.0      0.000    351.650     19.571842     51.640969
+max_deliq_6mts               0.0      0.000     63.000      2.626149     10.050201
+max_deliq_12mts              0.0      0.000     92.000      5.670231     16.650768
+Tamanho da base: (51336, 62)
+Quantidade de -99999 restantes: 0
+max_unsec_exposure_inPct     45.15
+tot_enq                      12.31
+CC_enq_L6m                   12.31
+CC_enq                       12.31
+PL_enq_L6m                   12.31
+PL_enq                       12.31
+PL_enq_L12m                  12.31
+CC_enq_L12m                  12.31
+enq_L3m                      12.31
+time_since_recent_enq        12.31
+enq_L6m                      12.31
+enq_L12m                     12.31
+time_since_recent_payment     8.36
+PL_utilization                3.34
+CC_utilization                1.74
+pct_currentBal_all_TL         0.14
+dtype: float64
+Categóricas: ['MARITALSTATUS', 'EDUCATION', 'GENDER', 'last_prod_enq2', 'first_prod_enq2', 'Approved_Flag']
+Quantidade de categóricas: 6
+Quantidade de binárias: 4
+Quantidade de numéricas: 51
+Approved_Flag
+P1     5803
+P2    32199
+P3     7452
+P4     5882
+Name: count, dtype: int64
+Approved_Flag
+P1    11.3
+P2    62.7
+P3    14.5
+P4    11.5
+Name: proportion, dtype: float64
+========================================
+Variável: MARITALSTATUS
+MARITALSTATUS
+Married    73.5
+Single     26.5
+Name: proportion, dtype: float64
+========================================
+Variável: EDUCATION
+EDUCATION
+GRADUATE          32.5
+12TH              28.2
+SSC               18.1
+UNDER GRADUATE    10.7
+OTHERS             5.7
+POST-GRADUATE      4.4
+PROFESSIONAL       0.5
+Name: proportion, dtype: float64
+========================================
+Variável: GENDER
+GENDER
+M    88.1
+F    11.9
+Name: proportion, dtype: float64
+========================================
+Variável: last_prod_enq2
+last_prod_enq2
+others          40.6
+ConsumerLoan    34.7
+PL              15.5
+CC               4.6
+AL               2.9
+HL               1.8
+Name: proportion, dtype: float64
+========================================
+Variável: first_prod_enq2
+first_prod_enq2
+others          54.8
+ConsumerLoan    23.1
+PL               9.5
+AL               5.6
+CC               4.3
+HL               2.7
+Name: proportion, dtype: float64
+========================================
+Variável: CC_Flag
+CC_Flag
+0    91.1
+1     8.9
+Name: proportion, dtype: float64
+========================================
+Variável: PL_Flag
+PL_Flag
+0    83.2
+1    16.8
+Name: proportion, dtype: float64
+========================================
+Variável: HL_Flag
+HL_Flag
+0    72.9
+1    27.1
+Name: proportion, dtype: float64
+========================================
+Variável: GL_Flag
+GL_Flag
+0    94.7
+1     5.3
+Name: proportion, dtype: float64
+                              count      mean       std     min       25%       50%       75%       max  assimetria
+time_since_recent_payment   47045.0    249.46    467.78     2.0     52.00     74.00    195.00   6065.00        4.17
+num_times_delinquent        51336.0      1.57      4.17     0.0      0.00      0.00      1.00     74.00        4.94
+max_delinquency_level       51336.0     19.57     51.64     0.0      0.00      0.00     15.00    351.65        4.32
+max_recent_level_of_deliq   51336.0     13.52     53.34     0.0      0.00      0.00     10.00    900.00       11.17
+num_deliq_6mts              51336.0      0.18      0.71     0.0      0.00      0.00      0.00     12.00        5.26
+num_deliq_12mts             51336.0      0.48      1.52     0.0      0.00      0.00      0.00     28.00        4.89
+num_deliq_6_12mts           51336.0      0.30      1.03     0.0      0.00      0.00      0.00     20.00        4.91
+max_deliq_6mts              51336.0      2.63     10.05     0.0      0.00      0.00      0.00     63.00        4.43
+max_deliq_12mts             51336.0      5.67     16.65     0.0      0.00      0.00      0.00     92.00        3.56
+num_times_30p_dpd           51336.0      0.73      2.76     0.0      0.00      0.00      0.00     60.00        6.88
+num_times_60p_dpd           51336.0      0.43      2.10     0.0      0.00      0.00      0.00     52.00        8.49
+num_std                     51336.0      9.20     21.31     0.0      0.00      0.00      9.00    422.00        4.66
+num_std_6mts                51336.0      1.48      3.36     0.0      0.00      0.00      1.00     60.00        4.04
+num_std_12mts               51336.0      3.32      7.52     0.0      0.00      0.00      3.00    122.00        4.14
+num_sub                     51336.0      0.06      0.80     0.0      0.00      0.00      0.00     42.00       22.06
+num_sub_6mts                51336.0      0.00      0.09     0.0      0.00      0.00      0.00      8.00       47.83
+num_sub_12mts               51336.0      0.01      0.23     0.0      0.00      0.00      0.00     20.00       39.70
+num_dbt                     51336.0      0.03      0.64     0.0      0.00      0.00      0.00     35.00       32.79
+num_dbt_6mts                51336.0      0.00      0.07     0.0      0.00      0.00      0.00      6.00       61.21
+num_dbt_12mts               51336.0      0.00      0.18     0.0      0.00      0.00      0.00     12.00       51.18
+num_lss                     51336.0      0.02      0.53     0.0      0.00      0.00      0.00     72.00       71.50
+num_lss_6mts                51336.0      0.00      0.08     0.0      0.00      0.00      0.00     12.00      106.34
+num_lss_12mts               51336.0      0.00      0.19     0.0      0.00      0.00      0.00     30.00      105.87
+recent_level_of_deliq       51336.0     11.27     46.10     0.0      0.00      0.00      7.00    900.00       12.84
+tot_enq                     45015.0      5.29      6.18     1.0      2.00      3.00      6.00    176.00        4.37
+CC_enq                      45015.0      0.47      1.67     0.0      0.00      0.00      0.00     42.00        7.50
+CC_enq_L6m                  45015.0      0.16      0.67     0.0      0.00      0.00      0.00     17.00        7.18
+CC_enq_L12m                 45015.0      0.26      1.00     0.0      0.00      0.00      0.00     24.00        6.72
+PL_enq                      45015.0      1.14      2.33     0.0      0.00      0.00      1.00     46.00        4.96
+PL_enq_L6m                  45015.0      0.51      1.35     0.0      0.00      0.00      0.00     44.00        6.43
+PL_enq_L12m                 45015.0      0.76      1.77     0.0      0.00      0.00      1.00     44.00        6.11
+time_since_recent_enq       45015.0    260.05    462.04     0.0      8.00     75.00    295.00   4768.00        3.41
+enq_L12m                    45015.0      3.01      4.22     0.0      1.00      2.00      4.00     87.00        4.33
+enq_L6m                     45015.0      2.00      3.12     0.0      0.00      1.00      3.00     66.00        4.54
+enq_L3m                     45015.0      1.24      2.06     0.0      0.00      1.00      2.00     42.00        4.49
+AGE                         51336.0     33.76      8.82    21.0     27.00     32.00     39.00     77.00        0.77
+NETMONTHLYINCOME            51336.0  25996.28  12547.95  8000.0  18000.00  23000.00  30000.00  78000.00        1.56
+Time_With_Curr_Empr         51336.0    110.03     72.71    15.0     61.00     93.00    131.00    369.00        1.36
+pct_of_active_TLs_ever      51336.0      0.58      0.38     0.0      0.25      0.56      1.00      1.00       -0.22
+pct_opened_TLs_L6m_of_L12m  51336.0      0.30      0.41     0.0      0.00      0.00      0.64      1.00        0.83
+pct_currentBal_all_TL       51264.0      0.54      0.39     0.0      0.09      0.62      0.89      1.24       -0.21
+CC_utilization              50443.0      0.04      0.19     0.0      0.00      0.00      0.00      1.00        4.32
+PL_utilization              49619.0      0.10      0.28     0.0      0.00      0.00      0.00      1.00        2.41
+pct_PL_enq_L6m_of_L12m      51336.0      0.19      0.38     0.0      0.00      0.00      0.00      1.00        1.56
+pct_CC_enq_L6m_of_L12m      51336.0      0.07      0.24     0.0      0.00      0.00      0.00      1.00        3.50
+pct_PL_enq_L6m_of_ever      51336.0      0.17      0.35     0.0      0.00      0.00      0.00      1.00        1.74
+pct_CC_enq_L6m_of_ever      51336.0      0.06      0.21     0.0      0.00      0.00      0.00      1.00        3.85
+max_unsec_exposure_inPct    28158.0      4.83      7.85     0.0      0.78      1.82      5.28     50.00        3.39
+Credit_Score                51336.0    679.86     20.50   469.0    669.00    680.00    691.00    811.00       -0.11
+========================================
+Variável: time_since_first_deliquency
+Nunca atrasaram: 70.0%
+count    15387.00
+mean        20.32
+std         10.83
+min          0.00
+25%         10.00
+50%         21.00
+75%         31.00
+max         35.00
+Name: time_since_first_deliquency, dtype: float64
+========================================
+Variável: time_since_recent_deliquency
+Nunca atrasaram: 70.0%
+count    15387.0
+mean        12.7
+std          9.5
+min          0.0
+25%          4.0
+50%         10.0
+75%         20.0
+max         35.0
+Name: time_since_recent_deliquency, dtype: float64
+AGE: 1.1% de outliers
+NETMONTHLYINCOME: 6.1% de outliers
+Credit_Score: 4.1% de outliers
+num_times_delinquent: 16.5% de outliers
+Time_With_Curr_Empr: 8.1% de outliers
+tot_enq: 8.7% de outliers
+time_since_recent_payment: 16.0% de outliers
+Tamanho do arquivo 1: (51336, 26)
+Age_Oldest_TL    0.08
+Age_Newest_TL    0.08
+dtype: float64
+Quantidade de numéricas (arquivo 1): 25
+                        count   mean    std  min    25%    50%    75%    max  assimetria
+Total_TL              51336.0   4.86   7.18  1.0   1.00   2.00   5.00  235.0        5.81
+Tot_Closed_TL         51336.0   2.77   5.94  0.0   0.00   1.00   3.00  216.0        7.41
+Tot_Active_TL         51336.0   2.09   2.29  0.0   1.00   1.00   3.00   47.0        2.89
+Total_TL_opened_L6M   51336.0   0.74   1.30  0.0   0.00   0.00   1.00   27.0        3.42
+Tot_TL_closed_L6M     51336.0   0.43   0.99  0.0   0.00   0.00   1.00   19.0        4.45
+pct_tl_open_L6M       51336.0   0.18   0.30  0.0   0.00   0.00   0.31    1.0        1.64
+pct_tl_closed_L6M     51336.0   0.09   0.21  0.0   0.00   0.00   0.05    1.0        2.97
+pct_active_tl         51336.0   0.58   0.38  0.0   0.25   0.56   1.00    1.0       -0.22
+pct_closed_tl         51336.0   0.42   0.38  0.0   0.00   0.44   0.75    1.0        0.22
+Total_TL_opened_L12M  51336.0   1.50   2.12  0.0   0.00   1.00   2.00   39.0        3.52
+Tot_TL_closed_L12M    51336.0   0.74   1.45  0.0   0.00   0.00   1.00   39.0        4.71
+pct_tl_open_L12M      51336.0   0.40   0.39  0.0   0.00   0.33   0.75    1.0        0.47
+pct_tl_closed_L12M    51336.0   0.15   0.26  0.0   0.00   0.00   0.25    1.0        2.00
+Tot_Missed_Pmnt       51336.0   0.55   1.09  0.0   0.00   0.00   1.00   34.0        5.29
+Auto_TL               51336.0   0.59   0.90  0.0   0.00   0.00   1.00   27.0        3.51
+CC_TL                 51336.0   0.12   0.51  0.0   0.00   0.00   0.00   27.0        9.51
+Consumer_TL           51336.0   1.14   2.23  0.0   0.00   0.00   1.00   41.0        5.04
+Gold_TL               51336.0   1.56   5.38  0.0   0.00   0.00   1.00  235.0        9.89
+Home_TL               51336.0   0.07   0.34  0.0   0.00   0.00   0.00   10.0        7.03
+PL_TL                 51336.0   0.28   0.86  0.0   0.00   0.00   0.00   29.0        6.80
+Secured_TL            51336.0   2.84   6.19  0.0   0.00   1.00   3.00  235.0        7.80
+Unsecured_TL          51336.0   2.01   3.20  0.0   0.00   1.00   2.00   55.0        4.03
+Other_TL              51336.0   1.09   2.42  0.0   0.00   0.00   1.00   80.0        6.77
+Age_Oldest_TL         51296.0  45.38  41.74  0.0  14.00  33.00  64.00  392.0        1.62
+Age_Newest_TL         51296.0  15.78  22.00  0.0   4.00   8.00  17.00  392.0        3.59
+Total_TL: 9.5% de outliers
+Tot_Active_TL: 4.9% de outliers
+Age_Oldest_TL: 4.4% de outliers
+Tot_Missed_Pmnt: 4.6% de outliers
+Tamanho da base completa: (51336, 87)
+10 pares mais correlacionados:
+num_deliq_12mts       max_deliq_12mts         0.99
+tot_enq               enq_L12m                0.75
+num_times_delinquent  num_times_30p_dpd       0.73
+Tot_Active_TL         Total_TL_opened_L12M    0.71
+Total_TL              Tot_Active_TL           0.71
+num_times_delinquent  num_deliq_12mts         0.69
+                      max_deliq_12mts         0.68
+enq_L12m              PL_enq_L12m             0.59
+Total_TL              Total_TL_opened_L12M    0.55
+enq_L12m              Total_TL_opened_L12M    0.54
+dtype: float64
+Correlação de cada variável com o Credit Score:
+enq_L12m                    -0.48
+PL_enq_L12m                 -0.33
+tot_enq                     -0.26
+num_times_delinquent        -0.20
+num_times_30p_dpd           -0.12
+max_deliq_12mts             -0.10
+num_deliq_12mts             -0.10
+Total_TL_opened_L12M        -0.08
+CC_utilization              -0.02
+PL_utilization               0.00
+Tot_Missed_Pmnt              0.02
+Tot_Active_TL                0.07
+time_since_recent_payment    0.09
+Total_TL                     0.20
+Name: Credit_Score, dtype: float64
+"""
